@@ -14,6 +14,20 @@ local LP = Players.LocalPlayer
 local pg = LP:WaitForChild("PlayerGui")
 local LOGO_URL = "https://files.catbox.moe/xn7x0p.png"
 
+-- Thử tải logo về máy executor để hiện ảnh thật
+local LOGO_IMAGE = LOGO_URL
+pcall(function()
+    local data = game:HttpGet(LOGO_URL)
+    if writefile then
+        writefile("lokeii_embo.png", data)
+        if getcustomasset then
+            LOGO_IMAGE = getcustomasset("lokeii_embo.png")
+        elseif getsynasset then
+            LOGO_IMAGE = getsynasset("lokeii_embo.png")
+        end
+    end
+end)
+
 local Cfg = {
     exp = false, beli = false, fruit = false,
     minHP = 0.3, moveDist = 18, fruitRadius = 600, chestRadius = 120
@@ -78,7 +92,7 @@ logoFallback.Parent = logoHolder
 local logoImg = Instance.new("ImageLabel")
 logoImg.Size = UDim2.new(1, 0, 1, 0)
 logoImg.BackgroundTransparency = 1
-logoImg.Image = LOGO_URL
+logoImg.Image = LOGO_IMAGE
 logoImg.ScaleType = Enum.ScaleType.Fit
 logoImg.ZIndex = 2
 logoImg.Parent = logoHolder
@@ -220,7 +234,7 @@ task.spawn(function()
     end
 end)
 
--- ========================= LOADING -> MENU =========================
+-- ========================= MENU =========================
 local function buildMenu()
     local gui = Instance.new("ScreenGui")
     gui.Name = "LokeiiMenu"
@@ -229,7 +243,7 @@ local function buildMenu()
     gui.DisplayOrder = 998
     gui.Parent = pg
 
-    -- Floating icon
+    -- Icon nổi
     local iconHolder = Instance.new("Frame")
     iconHolder.Name = "LokeiiIcon"
     iconHolder.Size = UDim2.new(0, 62, 0, 62)
@@ -253,7 +267,7 @@ local function buildMenu()
     local iconImg = Instance.new("ImageLabel")
     iconImg.Size = UDim2.new(1, 0, 1, 0)
     iconImg.BackgroundTransparency = 1
-    iconImg.Image = LOGO_URL
+    iconImg.Image = LOGO_IMAGE
     iconImg.ScaleType = Enum.ScaleType.Fit
     iconImg.ZIndex = 2
     iconImg.Parent = iconHolder
@@ -265,7 +279,7 @@ local function buildMenu()
     iconBtn.ZIndex = 3
     iconBtn.Parent = iconHolder
 
-    -- Main menu frame
+    -- Menu chính
     local frame = Instance.new("Frame")
     frame.Name = "LokeiiFrame"
     frame.Size = UDim2.new(0, 300, 0, 356)
@@ -323,7 +337,6 @@ local function buildMenu()
         btn.TextColor3 = Color3.fromRGB(215, 220, 232)
         btn.Font = Enum.Font.Gotham
         btn.TextSize = 14
-        btn.AutoButtonColor = true
         btn.Parent = frame
         local bc = Instance.new("UICorner"); bc.CornerRadius = UDim.new(0, 8); bc.Parent = btn
         local bs = Instance.new("UIStroke"); bs.Color = Color3.fromRGB(70, 80, 100); bs.Thickness = 1; bs.Transparency = 0.5; bs.Parent = btn
@@ -342,9 +355,9 @@ local function buildMenu()
         return btn
     end
 
-    local bExp = makeToggle("Farm Kinh Nghiệm", 50, "exp")
-    local bBeli = makeToggle("Farm Beli", 94, "beli")
-    local bFruit = makeToggle("Lụm trái", 138, "fruit")
+    makeToggle("Farm Kinh Nghiệm", 50, "exp")
+    makeToggle("Farm Beli", 94, "beli")
+    makeToggle("Lụm trái", 138, "fruit")
 
     local status = Instance.new("TextLabel")
     status.Size = UDim2.new(1, -20, 0, 78)
@@ -375,12 +388,11 @@ local function buildMenu()
         frame.Visible = false
     end)
 
-    -- Toggle menu
     iconBtn.MouseButton1Click:Connect(function()
         frame.Visible = not frame.Visible
     end)
 
-    -- Drag icon
+    -- Kéo icon
     local draggingIcon, iconStartPos, iconStartInput = false, nil, nil
     iconBtn.InputBegan:Connect(function(input)
         if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
@@ -399,7 +411,7 @@ local function buildMenu()
         end
     end)
 
-    -- Drag menu by header
+    -- Kéo menu bằng header
     local draggingFrame, frameStartPos, frameStartInput = false, nil, nil
     header.InputBegan:Connect(function(input)
         if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
@@ -426,7 +438,7 @@ local function buildMenu()
     end)
 end
 
--- ========================= BOOT SEQUENCE =========================
+-- ========================= BOOT =========================
 task.spawn(function()
     for i = 0, 16 do
         task.wait(0.1)
