@@ -1,4 +1,4 @@
--- Lokeii Blox Fruits | EMB0 UI Edition
+-- Lokeii Blox Fruits | EMB0 UI Edition + Auto Farm Level (Fly + Bring + Aura + Melee)
 -- Lua (Luau) | Delta Mobile
 
 if not game:IsLoaded() then game.Loaded:Wait() end
@@ -14,7 +14,6 @@ local LP = Players.LocalPlayer
 local pg = LP:WaitForChild("PlayerGui")
 local LOGO_URL = "https://files.catbox.moe/xn7x0p.png"
 
--- Thử tải logo về máy executor để hiện ảnh thật
 local LOGO_IMAGE = LOGO_URL
 pcall(function()
     local data = game:HttpGet(LOGO_URL)
@@ -29,10 +28,19 @@ pcall(function()
 end)
 
 local Cfg = {
-    exp = false, beli = false, fruit = false,
-    minHP = 0.3, moveDist = 18, fruitRadius = 600, chestRadius = 120
+    farmLevel = false,
+    bringMob = true,
+    flyAttack = true,
+    auraDamage = true,
+    autoMelee = true,
+    minHP = 0.3,
+    flyHeight = 14,
+    bringRadius = 45,
+    auraRadius = 30,
+    attackRange = 20
 }
-local Stats = { kills = 0, fruits = 0, chests = 0, state = "Chờ lệnh" }
+
+local Stats = { kills = 0, state = "Chờ lệnh", quest = "Không có" }
 
 local function safe(fn, ...)
     local ok, err = pcall(fn, ...)
@@ -122,112 +130,252 @@ loadBar.BorderSizePixel = 0
 loadBar.Parent = barBg
 local lbc = Instance.new("UICorner"); lbc.CornerRadius = UDim.new(1, 0); lbc.Parent = loadBar
 
--- ========================= FARM HELPERS =========================
+-- ========================= HELPERS =========================
 local function getRoot()
     if LP.Character then return LP.Character:FindFirstChild("HumanoidRootPart") end
     return nil
 end
 
-local function findEnemy()
+local function getHumanoid()
+    if LP.Character then return LP.Character:FindFirstChildOfClass("Humanoid") end
+    return nil
+end
+
+local function getLevel()
+    local ok, lv = pcall(function()
+        return LP.Data.Level.Value
+    end)
+    if ok and lv then return lv end
+    return 1
+end
+
+local function equipMelee()
+    if not Cfg.autoMelee then return end
+    safe(function()
+        local char = LP.Character
+        if not char then return end
+        local current = char:FindFirstChildOfClass("Tool")
+        if current and current.ToolType == "Melee" then return end
+        local backpack = LP.Backpack
+        for _, tool in ipairs(backpack:GetChildren()) do
+            if tool:IsA("Tool") and tool.ToolType == "Melee" then
+                tool.Parent = char
+                return
+            end
+        end
+    end)
+end
+
+local function findQuestGiver()
+    local best, bestDist = nil, math.huge
     local root = getRoot()
     if not root then return nil end
-    local best, bestDist = nil, math.huge
-    local cont = Workspace:FindFirstChild("Enemies") or Workspace
-    for _, m in ipairs(cont:GetChildren()) do
-        if m:IsA("Model") and m:FindFirstChild("HumanoidRootPart") and m:FindFirstChild("Humanoid") and m.Humanoid.Health > 0 then
-            if not Players:GetPlayerFromCharacter(m) then
-                local d = (root.Position - m.HumanoidRootPart.Position).Magnitude
-                if d < bestDist then best = m; bestDist = d end
+    for _, obj in ipairs(Workspace:GetDescendants()) do
+        if obj:IsA("Model") and (obj.Name:lower():find("quest") or obj.Name:lower():find("job")) then
+            local hrp = obj:FindFirstChild("HumanoidRootPart") or obj:FindFirstChild("Head")
+            if hrp then
+                local d = (root.Position - hrp.Position).Magnitude
+                if d < bestDist then
+                    best = obj
+                    bestDist = d
+                end
             end
         end
     end
     return best
 end
 
-local function doFarmEXP()
+local function getQuestName()
+    local ok, q = pcall(function()
+        local data = LP:FindFirstChild("Data")
+        if not data then return nil end
+        local qs = data:FindFirstChild("Quests")
+        if not qs then return nil end
+        local cur = qs:FindFirstChild("CurrentQuest")
+        if cur and cur.Value and cur.Value ~= "" then return cur.Value end
+        return nil
+    end)
+    if ok and q then return q end
+    return nil
+end
+
+local function findMobByName(name)
+    local best, bestDist = nil, math.huge
+    local root = getRoot()
+    if not root then return nil end
+    local cont = Workspace:FindFirstChild("Enemies") or Workspace
+    for _, m in ipairs(cont:GetChildren()) do
+        if m:IsA("Model") and m:FindFirstChild("HumanoidRootPart") and m:FindFirstChild("Humanoid") and m.Humanoid.Health > 0 then
+            if not Players:GetPlayerFromCharacter(m) then
+                local match = false
+                if name then
+                    match = m.Name:lower():find(name:lower(), 1, true) ~= nil
+                else
+                    match = true
+                end
+                if match then
+                    local d = (root.Position - m.HumanoidRootPart.Position).Magnitude
+                    if d < bestDist then
+                        best = m
+                        bestDist = d
+                    end
+                end
+            end
+        end
+    end
+    return best
+end
+
+local function findNearestMob()
+    return findMobByName(nil)
+end
+
+-- Bảng level -> tên mob ước lượng (fallback)
+local function getMobNameByLevel(lv)
+    local table_ = {
+        {1, "Bandit"}, {10, "Monkey"}, {30, "Pirate"}, {60, "Desert Bandit"},
+        {90, "Snow Bandit"}, {120, "Marine"}, {150, "Sky Bandit"}, {190, "Prisoner"},
+        {250, "Toga Warrior"}, {300, "Military Soldier"}, {375, "Fishman Warrior"},
+        {450, "God's Guard"}, {525, "Royal Squad"}, {625, "Galley Pirate"},
+        {700, "Raider"}, {775, "Swan Pirate"}, {875, "Marine Lieutenant"},
+        {950, "Zombie"}, {1000, "Snow Trooper"}, {1100, "Lab Subordinate"},
+        {1250, "Ship Deckhand"}, {1350, "Arctic Warrior"}, {1425, "Sea Soldier"},
+        {1500, "Pirate Millionaire"}, {1575, "Dragon Crew Warrior"}, {1700, "Marine Commodore"},
+        {1775, "Fishman Raider"}, {1975, "Reborn Skeleton"}, {2075, "Cookie Crafter"},
+        {2275, "Cake Guard"}
+    }
+    local best = "Bandit"
+    for _, v in ipairs(table_) do
+        if lv >= v[1] then best = v[2] end
+    end
+    return best
+end
+
+local function flyTo(pos)
     local root = getRoot()
     if not root then return end
-    local enemy = findEnemy()
-    if not enemy then Stats.state = "Không thấy mob"; return end
-    local target = enemy.HumanoidRootPart.Position
-    if (root.Position - target).Magnitude > Cfg.moveDist then
-        safe(function() root.CFrame = CFrame.new(target + Vector3.new(0, 10, 0), target) end)
+    safe(function()
+        root.CFrame = CFrame.new(pos + Vector3.new(0, Cfg.flyHeight, 0))
+    end)
+end
+
+local function attackMob(mob)
+    if not mob or not mob:FindFirstChild("HumanoidRootPart") then return end
+    local root = getRoot()
+    if not root then return end
+    local target = mob.HumanoidRootPart.Position
+    if Cfg.flyAttack then
+        flyTo(target)
     end
+    safe(function()
+        root.CFrame = CFrame.new(root.Position, Vector3.new(target.X, root.Position.Y, target.Z))
+    end)
     safe(function()
         local tool = LP.Character:FindFirstChildOfClass("Tool")
         if tool then tool:Activate() end
     end)
-    Stats.kills = Stats.kills + 1
-    Stats.state = "Đang farm EXP"
 end
 
-local function doFarmBeli()
+local function bringMobs(center)
+    if not Cfg.bringMob then return end
     local root = getRoot()
     if not root then return end
-    for _, m in ipairs(Workspace:GetDescendants()) do
-        if m:IsA("Model") and m.Name:lower():find("chest") then
-            local part = m:FindFirstChild("HumanoidRootPart") or m:FindFirstChild("Handle")
-            if part and (root.Position - part.Position).Magnitude < Cfg.chestRadius then
-                safe(function()
-                    root.CFrame = CFrame.new(part.Position + Vector3.new(0, 3, 0))
-                    firetouchinterest(root, part, 0); task.wait(0.02); firetouchinterest(root, part, 1)
-                end)
-                Stats.chests = Stats.chests + 1
+    local cont = Workspace:FindFirstChild("Enemies") or Workspace
+    for _, m in ipairs(cont:GetChildren()) do
+        if m:IsA("Model") and m:FindFirstChild("HumanoidRootPart") and m:FindFirstChild("Humanoid") and m.Humanoid.Health > 0 then
+            if not Players:GetPlayerFromCharacter(m) then
+                local d = (center - m.HumanoidRootPart.Position).Magnitude
+                if d < Cfg.bringRadius then
+                    safe(function()
+                        m.HumanoidRootPart.CFrame = CFrame.new(center + Vector3.new(math.random(-8,8), 0, math.random(-8,8)))
+                    end)
+                end
             end
         end
     end
 end
 
-local function doCollectFruit()
+local function auraDamage()
+    if not Cfg.auraDamage then return end
     local root = getRoot()
     if not root then return end
-    for _, obj in ipairs(Workspace:GetDescendants()) do
-        if obj:IsA("Tool") and obj:FindFirstChild("Handle") and obj.Name:lower():find("fruit") then
-            local handle = obj.Handle
-            if (root.Position - handle.Position).Magnitude < Cfg.fruitRadius then
-                safe(function()
-                    root.CFrame = CFrame.new(handle.Position + Vector3.new(0, 3, 0))
-                    local prompt = handle:FindFirstChildOfClass("ProximityPrompt")
-                    if prompt then fireproximityprompt(prompt) end
-                    firetouchinterest(root, handle, 0); task.wait(0.05); firetouchinterest(root, handle, 1)
-                end)
-                task.wait(0.1)
-                safe(function()
-                    local comm = ReplicatedStorage:FindFirstChild("CommF_")
-                    if comm then comm:InvokeServer("StoreFruit", obj.Name) end
-                end)
-                Stats.fruits = Stats.fruits + 1
-                Stats.state = "Đã lụm trái"
-                return
+    local cont = Workspace:FindFirstChild("Enemies") or Workspace
+    for _, m in ipairs(cont:GetChildren()) do
+        if m:IsA("Model") and m:FindFirstChild("HumanoidRootPart") and m:FindFirstChild("Humanoid") and m.Humanoid.Health > 0 then
+            if not Players:GetPlayerFromCharacter(m) then
+                local d = (root.Position - m.HumanoidRootPart.Position).Magnitude
+                if d < Cfg.auraRadius then
+                    safe(function()
+                        local tool = LP.Character:FindFirstChildOfClass("Tool")
+                        if tool then tool:Activate() end
+                    end)
+                    break
+                end
             end
         end
     end
 end
 
+-- ========================= MAIN FARM LOOP =========================
 task.spawn(function()
-    local lastChest, lastFruit = 0, 0
     while true do
-        task.wait(0.18)
+        task.wait(0.15)
         local root = getRoot()
-        local char = LP.Character
-        local hum = char and char:FindFirstChildOfClass("Humanoid")
-        if root and hum and hum.Health > 0 then
+        local hum = getHumanoid()
+        if not root or not hum or hum.Health <= 0 then
+            task.wait(0.3)
+        else
             if hum.Health / hum.MaxHealth < Cfg.minHP then
                 Stats.state = "Máu thấp - lùi"
                 safe(function() root.CFrame = root.CFrame + Vector3.new(0, 20, 0) end)
             else
-                local now = tick()
-                if Cfg.fruit and now - lastFruit > 0.5 then
-                    lastFruit = now
-                    doCollectFruit()
-                end
-                if Cfg.beli and now - lastChest > 0.6 then
-                    lastChest = now
-                    doFarmBeli()
-                end
-                if Cfg.exp then doFarmEXP() end
-                if not Cfg.exp and not Cfg.beli and not Cfg.fruit then
-                    Stats.state = "Chờ lệnh"
+                if Cfg.farmLevel then
+                    equipMelee()
+                    local lv = getLevel()
+                    local qName = getQuestName()
+                    if qName then
+                        Stats.quest = qName
+                        local mob = findMobByName(qName)
+                        if mob then
+                            attackMob(mob)
+                            bringMobs(mob.HumanoidRootPart.Position)
+                            Stats.state = "Farm: " .. qName
+                            Stats.kills = Stats.kills + 1
+                        else
+                            local mob2 = findNearestMob()
+                            if mob2 then
+                                attackMob(mob2)
+                                bringMobs(mob2.HumanoidRootPart.Position)
+                                Stats.state = "Farm mob gần nhất"
+                            else
+                                Stats.state = "Không thấy mob"
+                            end
+                        end
+                    else
+                        local fallback = getMobNameByLevel(lv)
+                        local mob = findMobByName(fallback) or findNearestMob()
+                        if mob then
+                            attackMob(mob)
+                            bringMobs(mob.HumanoidRootPart.Position)
+                            Stats.state = "Farm: " .. fallback
+                        else
+                            local qg = findQuestGiver()
+                            if qg then
+                                local hrp = qg:FindFirstChild("HumanoidRootPart") or qg:FindFirstChild("Head")
+                                if hrp then
+                                    flyTo(hrp.Position)
+                                    Stats.state = "Tới quest giver"
+                                end
+                            else
+                                Stats.state = "Không thấy quest/mob"
+                            end
+                        end
+                    end
+                    auraDamage()
+                else
+                    if not Cfg.farmLevel then
+                        Stats.state = "Chờ lệnh"
+                    end
                 end
             end
         end
@@ -243,7 +391,6 @@ local function buildMenu()
     gui.DisplayOrder = 998
     gui.Parent = pg
 
-    -- Icon nổi
     local iconHolder = Instance.new("Frame")
     iconHolder.Name = "LokeiiIcon"
     iconHolder.Size = UDim2.new(0, 62, 0, 62)
@@ -279,11 +426,10 @@ local function buildMenu()
     iconBtn.ZIndex = 3
     iconBtn.Parent = iconHolder
 
-    -- Menu chính
     local frame = Instance.new("Frame")
     frame.Name = "LokeiiFrame"
-    frame.Size = UDim2.new(0, 300, 0, 356)
-    frame.Position = UDim2.new(0, 90, 0.24, 0)
+    frame.Size = UDim2.new(0, 300, 0, 400)
+    frame.Position = UDim2.new(0, 90, 0.20, 0)
     frame.BackgroundColor3 = Color3.fromRGB(16, 18, 24)
     frame.BorderSizePixel = 0
     frame.Visible = false
@@ -330,13 +476,13 @@ local function buildMenu()
 
     local function makeToggle(text, y, key)
         local btn = Instance.new("TextButton")
-        btn.Size = UDim2.new(1, -20, 0, 38)
+        btn.Size = UDim2.new(1, -20, 0, 36)
         btn.Position = UDim2.new(0, 10, 0, y)
         btn.BackgroundColor3 = Color3.fromRGB(36, 40, 52)
         btn.Text = text .. ": TẮT"
         btn.TextColor3 = Color3.fromRGB(215, 220, 232)
         btn.Font = Enum.Font.Gotham
-        btn.TextSize = 14
+        btn.TextSize = 13
         btn.Parent = frame
         local bc = Instance.new("UICorner"); bc.CornerRadius = UDim.new(0, 8); bc.Parent = btn
         local bs = Instance.new("UIStroke"); bs.Color = Color3.fromRGB(70, 80, 100); bs.Thickness = 1; bs.Transparency = 0.5; bs.Parent = btn
@@ -355,20 +501,22 @@ local function buildMenu()
         return btn
     end
 
-    makeToggle("Farm Kinh Nghiệm", 50, "exp")
-    makeToggle("Farm Beli", 94, "beli")
-    makeToggle("Lụm trái", 138, "fruit")
+    makeToggle("Auto Farm Level", 48, "farmLevel")
+    makeToggle("Gom quái (Bring)", 88, "bringMob")
+    makeToggle("Bay lên đánh", 128, "flyAttack")
+    makeToggle("Aura sát thương", 168, "auraDamage")
+    makeToggle("Auto dùng võ", 208, "autoMelee")
 
     local status = Instance.new("TextLabel")
-    status.Size = UDim2.new(1, -20, 0, 78)
-    status.Position = UDim2.new(0, 10, 0, 188)
+    status.Size = UDim2.new(1, -20, 0, 70)
+    status.Position = UDim2.new(0, 10, 0, 252)
     status.BackgroundColor3 = Color3.fromRGB(22, 24, 34)
     status.BorderSizePixel = 0
     status.TextColor3 = Color3.fromRGB(170, 178, 195)
     status.Font = Enum.Font.Gotham
-    status.TextSize = 12
+    status.TextSize = 11
     status.TextWrapped = true
-    status.Text = "Trạng thái: Chờ lệnh\nKills: 0 | Chests: 0 | Trái: 0"
+    status.Text = "Trạng thái: Chờ lệnh\nQuest: Không có | Kills: 0"
     status.Parent = frame
     local sc = Instance.new("UICorner"); sc.CornerRadius = UDim.new(0, 8); sc.Parent = status
     local ss = Instance.new("UIStroke"); ss.Color = Color3.fromRGB(60, 70, 90); ss.Thickness = 1; ss.Transparency = 0.6; ss.Parent = status
@@ -384,7 +532,7 @@ local function buildMenu()
     close.Parent = frame
     local clc = Instance.new("UICorner"); clc.CornerRadius = UDim.new(0, 8); clc.Parent = close
     close.MouseButton1Click:Connect(function()
-        Cfg.exp = false; Cfg.beli = false; Cfg.fruit = false
+        Cfg.farmLevel = false
         frame.Visible = false
     end)
 
@@ -392,7 +540,6 @@ local function buildMenu()
         frame.Visible = not frame.Visible
     end)
 
-    -- Kéo icon
     local draggingIcon, iconStartPos, iconStartInput = false, nil, nil
     iconBtn.InputBegan:Connect(function(input)
         if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
@@ -411,42 +558,9 @@ local function buildMenu()
         end
     end)
 
-    -- Kéo menu bằng header
     local draggingFrame, frameStartPos, frameStartInput = false, nil, nil
     header.InputBegan:Connect(function(input)
         if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
             draggingFrame = true
             frameStartInput = input.Position
             frameStartPos = frame.Position
-            input.Changed:Connect(function()
-                if input.UserInputState == Enum.UserInputState.End then draggingFrame = false end
-            end)
-        end
-    end)
-    UserInputService.InputChanged:Connect(function(input)
-        if draggingFrame and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
-            local delta = input.Position - frameStartInput
-            frame.Position = UDim2.new(frameStartPos.X.Scale, frameStartPos.X.Offset + delta.X, frameStartPos.Y.Scale, frameStartPos.Y.Offset + delta.Y)
-        end
-    end)
-
-    task.spawn(function()
-        while gui.Parent do
-            status.Text = string.format("Trạng thái: %s\nKills: %d | Chests: %d | Trái: %d", Stats.state, Stats.kills, Stats.chests, Stats.fruits)
-            task.wait(0.4)
-        end
-    end)
-end
-
--- ========================= BOOT =========================
-task.spawn(function()
-    for i = 0, 16 do
-        task.wait(0.1)
-        safe(function()
-            TweenService:Create(loadBar, TweenInfo.new(0.1), {Size = UDim2.new(i / 16, 0, 1, 0)}):Play()
-        end)
-    end
-    task.wait(0.2)
-    loadingGui:Destroy()
-    buildMenu()
-end)
