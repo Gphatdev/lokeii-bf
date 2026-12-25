@@ -564,3 +564,36 @@ local function buildMenu()
             draggingFrame = true
             frameStartInput = input.Position
             frameStartPos = frame.Position
+            input.Changed:Connect(function()
+                if input.UserInputState == Enum.UserInputState.End then draggingFrame = false end
+            end)
+        end
+    end)
+    UserInputService.InputChanged:Connect(function(input)
+        if draggingFrame and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+            local delta = input.Position - frameStartInput
+            frame.Position = UDim2.new(frameStartPos.X.Scale, frameStartPos.X.Offset + delta.X, frameStartPos.Y.Scale, frameStartPos.Y.Offset + delta.Y)
+        end
+    end)
+
+    task.spawn(function()
+        while gui.Parent do
+            local lv = getLevel()
+            status.Text = string.format("Trạng thái: %s\nQuest: %s | Lv: %d | Kills: %d", Stats.state, Stats.quest, lv, Stats.kills)
+            task.wait(0.4)
+        end
+    end)
+end
+
+-- ========================= BOOT =========================
+task.spawn(function()
+    for i = 0, 16 do
+        task.wait(0.1)
+        safe(function()
+            TweenService:Create(loadBar, TweenInfo.new(0.1), {Size = UDim2.new(i / 16, 0, 1, 0)}):Play()
+        end)
+    end
+    task.wait(0.2)
+    loadingGui:Destroy()
+    buildMenu()
+end)
